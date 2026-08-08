@@ -21,7 +21,7 @@ log = logging.getLogger("file_reader")
 
 ext = Extension(
     "file-reader",
-    version="0.3.4",
+    version="0.3.5",
     system=True,
     display_name="File Reader",
     description=(

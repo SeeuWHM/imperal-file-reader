@@ -11,6 +11,7 @@ large a file that path tolerates. This is the real limiter, not the engine.
 """
 from __future__ import annotations
 
+import json
 import logging
 
 from imperal_sdk import ui
@@ -27,6 +28,20 @@ _STATUS_COLOR = {"ready": "green", "failed": "red", "expired": "orange"}
 # module docstring). lifecycle.MAX_SINGLE_FILE_BYTES is a higher backstop.
 _DROPZONE_MAX_MB = 25
 
+# Panel reply budget — I7.
+#
+# The kernel caps a fast-RPC reply at 256KB (REPLY_PAYLOAD_MAX_BYTES in
+# imperal_kernel/rpc/stream_consumer.py). Past that the reply is NOT trimmed:
+# it is REPLACED by a typed error carrying no ui, so the panel host marks the
+# slot missing and renders nothing for it -- not even a spinner. The panel
+# would simply DISAPPEAR (this is exactly how the automations sidebar died at
+# ~70 rules, v1.10.3).
+#
+# A file row costs ~520B on the wire, so an unbounded list crossed the cap at
+# ~500 files. This budget bounds the rendered list so the reply stays well
+# inside the cap at ANY file count; the remainder is disclosed in the panel.
+_FILE_ITEM_BUDGET_BYTES = 120_000
+
 
 def _human_size(size_bytes) -> str:
     try:
@@ -42,19 +57,51 @@ def _human_size(size_bytes) -> str:
     return f"{n:.1f} TB"
 
 
-def _file_items(files: list[dict]) -> list:
-    items = []
-    for f in files:
+def _newest_first(files: list[dict]) -> list[dict]:
+    """Order files newest-first by ``uploaded_at`` (epoch seconds).
+
+    ``lifecycle.all_files`` returns whatever order the store yields -- it does
+    not sort. Ordering here is what makes the byte budget SAFE: truncation
+    then drops the OLDEST uploads, never the file the user just dropped in.
+    Records with a missing/unparsable timestamp sort last rather than raising.
+    """
+    def key(f: dict) -> float:
+        try:
+            return float(f.get("uploaded_at") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+    return sorted(files, key=key, reverse=True)
+
+
+def _file_items(files: list[dict]) -> tuple[list, int]:
+    """Build the file rows, bounded by a byte budget — I7.
+
+    Returns ``(items, shown)``. Files are rendered NEWEST FIRST, so when the
+    budget truncates, what falls off the end is the oldest uploads: the ones
+    a user is least likely to be looking for. Rows are measured as they are
+    built rather than assumed, so the bound holds for any filename length.
+    """
+    items: list = []
+    used = 0
+    for f in _newest_first(files):
         name = f.get("filename") or "?"
         status = f.get("status") or "pending"
         subtitle = " · ".join(p for p in (_human_size(f.get("size_bytes")), status) if p)
-        items.append(ui.ListItem(
+        item = ui.ListItem(
             id=f["file_id"], title=name, subtitle=subtitle,
             badge=ui.Badge(status, color=_STATUS_COLOR.get(status, "blue")),
             actions=[{"label": "Remove", "icon": "Trash2",
                       "on_click": ui.Call("forget_files", file_ids=[f["file_id"]])}],
-        ))
-    return items
+        )
+        try:
+            cost = len(json.dumps(item.to_dict(), ensure_ascii=False).encode("utf-8"))
+        except (TypeError, ValueError):
+            cost = 600  # unmeasurable row: assume a typical one
+        if items and used + cost > _FILE_ITEM_BUDGET_BYTES:
+            break
+        items.append(item)
+        used += cost
+    return items, len(items)
 
 
 @ext.panel("file_reader_files", slot="right", title="File Reader", icon="FileText")
@@ -69,10 +116,24 @@ async def build_file_reader_panel(ctx, **kwargs) -> ui.UINode:
             ui.Alert(message=f"Error loading panel: {exc}", type="error"),
         ], gap=2)
 
-    files_block = (
-        ui.List(items=_file_items(files), searchable=True) if files
-        else ui.Empty(message="No files yet — drop files above to have Webby read them", icon="FileText")
-    )
+    if files:
+        items, shown = _file_items(files)
+        hidden = len(files) - shown
+        if hidden > 0:
+            # Say it plainly rather than silently dropping rows. Newest files
+            # are rendered first, so what is hidden is the oldest uploads --
+            # and they remain fully searchable and readable by tool call.
+            files_block = ui.Stack([
+                ui.List(items=items, searchable=True),
+                ui.Text(f"Showing the {shown} newest of {len(files)} files. "
+                        f"The other {hidden} are still indexed — ask Webby to search them.",
+                        variant="caption"),
+            ], gap=1)
+        else:
+            files_block = ui.List(items=items, searchable=True)
+    else:
+        files_block = ui.Empty(
+            message="No files yet — drop files above to have Webby read them", icon="FileText")
 
     return ui.Stack([
         ui.Header(text="File Reader", level=3),
