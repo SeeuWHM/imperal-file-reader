@@ -29,6 +29,14 @@ def _expires_in_days(expires_at) -> int | None:
 class FileItem(sdl.Entity):
     kind: str = "file"
     file_id: str | None = None
+    # The ENGINE key, alongside our own record id: they are DIFFERENT key
+    # spaces. file_id addresses THIS extension's record; document_id addresses
+    # the stored bytes. Anything that hands the actual FILE to another
+    # extension (a task attachment, an envelope, a media post) references
+    # document_id -- the gateway inflates that ref into real bytes on the way
+    # in. Without it here, a caller can list files and still be unable to place
+    # one anywhere: file_id fetches nothing and yields an EMPTY attachment.
+    document_id: int | None = None
     filename: str | None = None
     mime_type: str | None = None
     size_bytes: int | None = None
@@ -46,6 +54,11 @@ class FileList(sdl.EntityList[FileItem]):
 class ReceivedFile(sdl.Entity):
     kind: str = "received_file"
     file_id: str | None = None
+    # Same two-key-space rule as FileItem.document_id, and it matters MOST
+    # here: the natural next sentence after uploading is "now put it in that
+    # task". Returning it from the upload itself means the caller never has to
+    # list files again just to learn the id of the file it just sent.
+    document_id: int | None = None
     filename: str | None = None
     size_bytes: int | None = None
     status: str | None = None
@@ -155,7 +168,8 @@ def build_file_item(rec: dict) -> FileItem:
     cc = rec.get("chunk_count") or 0
     return FileItem(
         id=str(rec.get("file_id")), title=rec.get("filename") or str(rec.get("file_id")),
-        file_id=rec.get("file_id"), filename=rec.get("filename"),
+        file_id=rec.get("file_id"), document_id=rec.get("document_id"),
+        filename=rec.get("filename"),
         mime_type=rec.get("mime_type"), size_bytes=rec.get("size_bytes"),
         status=rec.get("status"), chunk_count=cc, searchable=cc > 0,
         expires_in_days=_expires_in_days(rec.get("expires_at")), error=rec.get("error"),
@@ -169,7 +183,8 @@ def build_file_list(recs: list[dict]) -> FileList:
 def build_receive_result(received: list[dict], rejected: list[dict]) -> ReceiveResult:
     items = [
         ReceivedFile(id=str(r.get("file_id")), title=r.get("filename") or "",
-                     file_id=r.get("file_id"), filename=r.get("filename"),
+                     file_id=r.get("file_id"), document_id=r.get("document_id"),
+                     filename=r.get("filename"),
                      size_bytes=r.get("size_bytes"), status=r.get("status"))
         for r in received
     ]
