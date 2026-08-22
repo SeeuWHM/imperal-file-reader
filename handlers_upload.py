@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import logging
+import time
 
 from imperal_sdk.chat.action_result import ActionResult
 
@@ -167,6 +168,16 @@ async def fn_receive_files(ctx, params: ReceiveFilesParams) -> ActionResult:
             existing = by_hash.get(h)
             if existing:
                 # Already held — return its existing id so the caller can reference it.
+                # AND bump uploaded_at: dedup must not make a file the user just
+                # attached look old. all_files() orders by uploaded_at and the
+                # skeleton publishes only the first few, so re-attaching an image
+                # from weeks ago left it buried and Webbee answered about some
+                # OTHER file entirely (2026-08-23). Re-attaching IS a fresh use.
+                try:
+                    await lifecycle.set_fields(ctx, dict(existing), uploaded_at=time.time())
+                except Exception as e:  # noqa: BLE001 — never fail an upload over ordering
+                    log.warning("receive_files: could not refresh uploaded_at for %s: %s",
+                                existing.get("file_id"), e)
                 received.append({"file_id": existing["file_id"], "filename": c["fn"],
                                  "size_bytes": existing.get("size_bytes") or c["size"],
                                  "status": existing.get("status")})

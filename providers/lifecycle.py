@@ -80,12 +80,22 @@ def _to_epoch(dt) -> float | None:
 
 
 async def all_files(ctx) -> list[dict]:
+    """Every record we hold, NEWEST FIRST.
+
+    The order is part of the contract, not a nicety: the skeleton publishes
+    only the first few as `recent_files`, so an unsorted store order silently
+    decides which files Webbee can see at all. A file sitting ninth in
+    insertion order was invisible no matter how recently it was attached --
+    which is exactly how an attached image got answered with "I only see a
+    PDF" (2026-08-23). Sorted here, once, so every reader inherits it.
+    """
     docs = await ctx.store.query(FILES_COLLECTION)
     out = []
     for d in docs:
         item = dict(d.data)
         item["file_id"] = d.id
         out.append(item)
+    out.sort(key=lambda f: float(f.get("uploaded_at") or 0), reverse=True)
     return out
 
 
