@@ -66,6 +66,14 @@ class ForgetResult(sdl.Entity):
 class FileText(sdl.Entity, sdl.Bodied):
     """A windowed, character-addressed slice of a file's extracted text."""
     kind: str = "file_text"
+    # ok | preparing | error | expired -- the READ state of this window.
+    # It used to be dropped on the floor here while `body` silently became a
+    # human sentence like "(preparing - indexing in progress...)". Every
+    # consumer (panel, Telegram, the terminal agent) then had to guess a state
+    # from prose, and a caller that trusted `body` reported "no readable text"
+    # about a file that was seconds away from being perfectly readable.
+    # Machine-readable state belongs in a field, not in a sentence.
+    status: str | None = None
     file_id: str | None = None
     offset: int = 0
     returned_chars: int = 0
@@ -186,6 +194,7 @@ def build_file_text(data: dict) -> FileText:
     diagnosis = data.get("diagnosis")
     return FileText(
         id=str(fid), title=title, body=body, body_format="plain",
+        status=status,
         file_id=fid, offset=off, returned_chars=data.get("returned_chars", 0),
         total_chars=data.get("total_chars", 0), has_more=bool(data.get("has_more")),
         extraction_method=data.get("extraction_method"),
