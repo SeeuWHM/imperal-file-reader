@@ -33,7 +33,23 @@ async def skeleton_file_reader(ctx) -> dict:
         "files_processing": processing,
         "files_failed": failed,
         "recent_files": [
-            {"file_id": f.get("file_id"), "filename": f.get("filename") or "?", "status": f.get("status")}
+            {
+                "file_id": f.get("file_id"),
+                # The ENGINE key, carried alongside our own record id because
+                # they are DIFFERENT key spaces: file_id addresses this
+                # extension's record, document_id addresses the stored bytes.
+                # A sink that wants the actual FILE (a Vikunja attachment, a
+                # mail attachment) must be handed document_id — pass a file_id
+                # where a document_id is expected and the fetch finds nothing,
+                # which surfaces as an EMPTY attachment rather than an error.
+                "document_id": f.get("document_id"),
+                "filename": f.get("filename") or "?",
+                # Lets the brain check a file against a sink's declared
+                # accepts[] before offering it, instead of guessing from the
+                # filename extension.
+                "mime_type": f.get("mime_type"),
+                "status": f.get("status"),
+            }
             for f in files[:5]
         ],
     }}
