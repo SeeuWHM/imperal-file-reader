@@ -73,3 +73,40 @@ def test_a_record_without_an_engine_id_does_not_explode(builder, record):
     perfectly listable -- and must degrade to None instead of raising."""
     out = builder([record], []) if builder is build_receive_result else builder([record])
     assert out.items[0].document_id is None
+
+
+# ── 2026-11-13 (imperal-mcp field test): upload_file returned document_id null -- the HANDLER never put it in the
+#    entries it built; the builder test above fed a hand-made dict that already had it ──
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("held", [False, True])
+async def test_receive_files_handler_returns_document_id_fresh_and_dedup(make_ctx, monkeypatch, held):
+    import base64
+    import hashlib
+    import handlers_upload as hu
+    from schemas import ReceiveFilesParams
+    body = b"hello world"
+    h = hashlib.sha256(body).hexdigest()
+    recs = [{"file_id": "f-old", "content_hash": h, "status": hu.lifecycle.READY, "document_id": 55,
+             "size_bytes": len(body)}] if held else []
+
+    async def all_files(ctx):
+        return recs
+
+    async def set_fields(ctx, rec, **kw):
+        return rec
+
+    async def check_quota(ctx, n, size):
+        return None
+
+    async def ingest_now(ctx, fn, mime, content, content_hash=None):
+        return {"file_id": "f-new", "document_id": 77, "status": "indexing"}
+    for name, fn in (("all_files", all_files), ("set_fields", set_fields), ("check_quota", check_quota),
+                     ("ingest_now", ingest_now)):
+        monkeypatch.setattr(hu.lifecycle, name, fn)
+    item = {"data_base64": base64.b64encode(body).decode(), "name": "a.txt", "mime_type": "text/plain",
+            "size": len(body)}
+    res = await hu.fn_receive_files(make_ctx(), ReceiveFilesParams(files=[item]))
+    data = res.data if not hasattr(res.data, "model_dump") else res.data.model_dump()
+    first = data["items"][0]
+    assert first["document_id"] == (55 if held else 77)

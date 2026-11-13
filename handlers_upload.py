@@ -180,7 +180,9 @@ async def fn_receive_files(ctx, params: ReceiveFilesParams) -> ActionResult:
                                 existing.get("file_id"), e)
                 received.append({"file_id": existing["file_id"], "filename": c["fn"],
                                  "size_bytes": existing.get("size_bytes") or c["size"],
-                                 "status": existing.get("status")})
+                                 "status": existing.get("status"),
+                                 # the id that PLACES the file into another app (2026-11-13: it came back null)
+                                 "document_id": existing.get("document_id")})
                 already += 1
                 continue
         fresh.append(c)
@@ -218,7 +220,8 @@ async def fn_receive_files(ctx, params: ReceiveFilesParams) -> ActionResult:
             rec = await lifecycle.ingest_now(ctx, c["fn"], c["mime"], c["content"],
                                              content_hash=c["hash"])
         received.append({"file_id": rec["file_id"], "filename": c["fn"],
-                         "size_bytes": c["size"], "status": rec.get("status")})
+                         "size_bytes": c["size"], "status": rec.get("status"),
+                         "document_id": rec.get("document_id")})
 
     summary = f"{len(received)} file(s) received and indexing"
     if already:
