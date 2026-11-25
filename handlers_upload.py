@@ -86,6 +86,7 @@ def _decode_one(raw) -> tuple[str, str | None, bytes]:
     ),
 )
 async def fn_receive_files(ctx, params: ReceiveFilesParams) -> ActionResult:
+    """Receive uploaded files and initiate background extraction/indexing."""
     received: list[dict] = []
     rejected: list[dict] = []
     # Each candidate: {fn, mime, size, hash, content: bytes|None, document_id|None}.

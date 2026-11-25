@@ -31,6 +31,7 @@ log = logging.getLogger("file_reader")
     ),
 )
 async def fn_read_files(ctx, params: ReadFilesParams) -> ActionResult:
+    """Read extracted text of one or more uploaded files by file_id."""
     await lifecycle.reconcile_pending(ctx)
     try:
         results = await content_ops.read_files(ctx, params.file_ids, params.offset, params.limit)
@@ -47,6 +48,7 @@ async def fn_read_files(ctx, params: ReadFilesParams) -> ActionResult:
     ),
 )
 async def fn_file_overview(ctx, params: FileIdsParams) -> ActionResult:
+    """Get quick overview and status for uploaded files by file_id."""
     await lifecycle.reconcile_pending(ctx)
     try:
         results = await content_ops.file_overview(ctx, params.file_ids)
@@ -65,6 +67,7 @@ async def fn_file_overview(ctx, params: FileIdsParams) -> ActionResult:
     ),
 )
 async def fn_read_file_preview(ctx, params: FileIdsParams) -> ActionResult:
+    """Preview extracted file content and extraction quality metrics."""
     await lifecycle.reconcile_pending(ctx)
     try:
         results = await content_ops.file_preview(ctx, params.file_ids)
@@ -82,6 +85,7 @@ async def fn_read_file_preview(ctx, params: FileIdsParams) -> ActionResult:
     ),
 )
 async def fn_search_files(ctx, params: SearchFilesParams) -> ActionResult:
+    """Semantically search across uploaded file contents."""
     await lifecycle.reconcile_pending(ctx)
     try:
         data = await content_ops.search_files(ctx, params.query, file_ids=(params.file_ids or None), k=params.k)

@@ -27,6 +27,7 @@ log = logging.getLogger("file_reader")
     ),
 )
 async def fn_list_files(ctx, params: EmptyParams) -> ActionResult:
+    """List all files uploaded by the user to File Reader."""
     await lifecycle.reconcile_pending(ctx)
     recs = await lifecycle.all_files(ctx)
     ready = sum(1 for r in recs if r.get("status") == "ready")
@@ -47,6 +48,7 @@ async def fn_list_files(ctx, params: EmptyParams) -> ActionResult:
     ),
 )
 async def fn_forget_files(ctx, params: FileIdsParams) -> ActionResult:
+    """Permanently delete one or more uploaded files by file_id."""
     removed = await lifecycle.forget_many(ctx, params.file_ids)
     return ActionResult.success(
         data=build_forget_result(removed),
