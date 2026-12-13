@@ -99,12 +99,39 @@ async def all_files(ctx) -> list[dict]:
     return out
 
 
-async def find(ctx, file_id: str) -> dict:
+def engine_number(file_id) -> int | None:
+    """The engine document number a file id names, else None. The file bus (/v1/files) hands every surface
+    file_id = str(document_id); a record id of ours is a store id, never a plain number."""
+    if isinstance(file_id, bool):
+        return None
+    if isinstance(file_id, int):
+        return file_id if file_id > 0 else None
+    text = str(file_id or "").strip()
+    return int(text) if text.isascii() and text.isdigit() and int(text) > 0 else None
+
+
+async def find(ctx, file_id) -> dict:
+    """The record a file id names: our record id, or an engine document number from the file bus. A number we
+    already hold is that record (no duplicate); an unknown one is adopted once, fail-closed (the engine is asked
+    first; another person's document is not found in their scope and nothing is created)."""
     files = await all_files(ctx)
-    match = next((f for f in files if f["file_id"] == file_id), None)
-    if not match:
+    match = next((f for f in files if f["file_id"] == str(file_id)), None)
+    if match:
+        return match
+    number = engine_number(file_id)
+    if number is None:
         raise RuntimeError(f"File {file_id!r} not found.")
-    return match
+    held = next((f for f in files if engine_number(f.get("document_id")) == number
+                 and f.get("status") != EXPIRED), None)
+    if held:
+        return held
+    try:
+        doc = await extractor.overview(ctx, number)
+    except Exception as e:  # noqa: BLE001 - unknown / foreign / gone: the same honest answer
+        raise RuntimeError(f"File {file_id!r} not found.") from e
+    rec = await create_pending(ctx, doc.get("filename") or f"file_{number}", doc.get("mime_type"),
+                               int(doc.get("size_bytes") or 0), content_hash=doc.get("sha256") or None)
+    return await _apply_engine_status(ctx, rec, doc)
 
 
 async def set_fields(ctx, rec: dict, **fields) -> dict:
