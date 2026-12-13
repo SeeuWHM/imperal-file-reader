@@ -11,12 +11,12 @@ background task so the upload returns immediately.
 """
 from __future__ import annotations
 
-import base64
 import hashlib
 import logging
 import time
 
 from imperal_sdk.chat.action_result import ActionResult
+from imperal_sdk.files import FileRef, is_file_ref, read_file_param
 
 from app import chat
 from providers import lifecycle
@@ -48,30 +48,25 @@ def _describe(raw) -> str:
 
 def _decode_one(raw) -> tuple[str, str | None, bytes]:
     """Return (filename, mime_type, content_bytes) from one upload item, or
-    raise. Handles a dict payload or a bare base64 string, and strips a
-    'data:<mime>;base64,' URI prefix if present. Mirrors the spike's decoder."""
-    filename: str | None = None
-    mime: str | None = None
-    if isinstance(raw, dict):
-        # Live-verified on_upload contract (2026-07-05): each item is
-        # {data_base64: <bare base64>, name: <filename>, mime_type: <mime>, size: <int>}.
-        # Aliases kept only as a harmless forward-compat fallback.
-        content = raw.get("data_base64") or raw.get("content") or raw.get("data") or raw.get("base64") or ""
-        filename = raw.get("name") or raw.get("filename")
-        mime = raw.get("mime_type") or raw.get("type") or raw.get("content_type")
-    elif isinstance(raw, str):
-        content = raw
-    else:
+    raise. A dict item is read by the SDK's one reader of a file argument
+    (imperal_sdk.files.read_file_param: both name/mime spellings, a data: URL,
+    base64 with line breaks); a bare base64 string / data: URI is wrapped into
+    the same shape."""
+    if isinstance(raw, str):
+        raw = {"data_base64": raw}
+    elif not isinstance(raw, dict):
         raise ValueError(f"unrecognized upload item type: {type(raw).__name__}")
+    f = read_file_param(raw)
+    return f.name, f.mime_type, f.data
 
-    if not isinstance(content, str):
-        raise ValueError("upload content is not a base64 string")
-    if content.startswith("data:"):
-        head, _, b64 = content.partition(",")
-        if not mime and len(head) > 5:
-            mime = head[5:].split(";", 1)[0] or None
-        content = b64
-    return (filename or "file"), mime, base64.b64decode(content, validate=False)
+
+def _engine_ref(raw) -> FileRef | None:
+    """The file reference an item carries (no bytes, a document_id), else None.
+    A record id (file_id) is not adoptable here: File Reader adopts files."""
+    if not is_file_ref(raw):
+        return None
+    ref = FileRef.from_param(raw)
+    return ref if ref.document_id is not None else None
 
 
 @chat.function(
@@ -97,10 +92,11 @@ async def fn_receive_files(ctx, params: ReceiveFilesParams) -> ActionResult:
     candidates: list[dict] = []
 
     for raw in (params.files or []):
-        if lifecycle.is_reference_item(raw):
-            fn = raw.get("name") or raw.get("filename") or "file"
-            mime = raw.get("mime_type") or raw.get("type") or raw.get("content_type")
-            size = int(raw.get("size") or 0)
+        ref = _engine_ref(raw)
+        if ref is not None:
+            fn = ref.name or "file"
+            mime = ref.mime_type or None
+            size = ref.size or 0
             if (mime or "").startswith(_UNSUPPORTED_PREFIXES):
                 rejected.append({"filename": fn, "reason": "video/audio is not supported"})
                 continue
@@ -109,8 +105,8 @@ async def fn_receive_files(ctx, params: ReceiveFilesParams) -> ActionResult:
                 rejected.append({"filename": fn, "reason": f"exceeds the {mb} MB per-file limit"})
                 continue
             candidates.append({"fn": fn, "mime": mime, "size": size,
-                               "hash": raw.get("content_hash") or None,
-                               "content": None, "document_id": raw["document_id"]})
+                               "hash": ref.sha256 or None,
+                               "content": None, "document_id": ref.document_id})
             continue
         try:
             fn, mime, content = _decode_one(raw)

@@ -207,17 +207,6 @@ async def ingest_now(ctx, filename: str, mime_type: str | None, content: bytes,
 
 # ── Pre-ingested references (bytes shipped to the engine out-of-band) ─────────
 
-_BYTES_KEYS = ("data_base64", "content", "data", "base64")
-
-
-def is_reference_item(raw) -> bool:
-    """A pre-ingested engine reference: has document_id and carries NO bytes.
-    Bytes keys win — a dict with both is treated as a bytes upload (back-compat)."""
-    return (isinstance(raw, dict)
-            and raw.get("document_id") is not None
-            and not any(raw.get(k) for k in _BYTES_KEYS))
-
-
 async def adopt_reference(ctx, filename: str, mime_type: str | None, size_bytes: int,
                           document_id, content_hash: str | None = None) -> dict:
     """Adopt an engine document that was ingested out-of-band (the caller

@@ -227,19 +227,7 @@ async def test_forget_many_pending_file_never_calls_engine_delete(make_ctx):
     assert removed == 1
 
 
-# ── pre-ingested references (adopt_reference / is_reference_item) ─────────────
-
-
-def test_is_reference_item():
-    assert lifecycle.is_reference_item(
-        {"document_id": 7, "content_hash": "h", "name": "a.pdf"})
-    assert not lifecycle.is_reference_item(
-        {"data_base64": "QQ==", "name": "a.pdf"})
-    # bytes win when both are present (back-compat)
-    assert not lifecycle.is_reference_item(
-        {"document_id": 7, "data_base64": "QQ=="})
-    assert not lifecycle.is_reference_item("QQ==")
-    assert not lifecycle.is_reference_item({"name": "a.pdf"})
+# ── pre-ingested references (adopt_reference) ─────────────
 
 
 async def test_adopt_reference_processed_marks_ready(make_ctx, resp):
